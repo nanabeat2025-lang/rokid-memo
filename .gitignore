@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+# CI가 내려받는 sherpa-onnx 파일
+app/src/main/jniLibs/
+app/src/main/java/com/k2fsa/

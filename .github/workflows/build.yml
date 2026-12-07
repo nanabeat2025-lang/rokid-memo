@@ -1,0 +1,76 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SHERPA_VERSION: "2.0.3"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Fetch sherpa-onnx (native libs + Kotlin API)
+        run: |
+          set -euo pipefail
+          V=${SHERPA_VERSION}
+          mkdir -p /tmp/sherpa && cd /tmp/sherpa
+          curl -fsSL -o libs.tar.bz2 \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${V}/sherpa-onnx-v${V}-android.tar.bz2"
+          tar xjf libs.tar.bz2
+          DEST="$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$DEST"
+          find . -path '*arm64-v8a*' -name '*.so' -exec cp {} "$DEST/" \;
+          ls -la "$DEST"
+          test -f "$DEST/libsherpa-onnx-jni.so"
+
+          git clone -q --depth 1 --branch "v${V}" --filter=blob:none --sparse \
+            https://github.com/k2-fsa/sherpa-onnx src
+          (cd src && git sparse-checkout set sherpa-onnx/kotlin-api)
+          KT="$GITHUB_WORKSPACE/app/src/main/java/com/k2fsa/sherpa/onnx"
+          mkdir -p "$KT"
+          for f in OnlineRecognizer OnlineStream FeatureConfig QnnConfig HomophoneReplacerConfig; do
+            cp "src/sherpa-onnx/kotlin-api/$f.kt" "$KT/"
+          done
+          ls -la "$KT"
+
+      - name: Build
+        run: gradle --no-daemon assembleRelease
+
+      - name: Rename APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/RokidMemo-${GITHUB_RUN_NUMBER}.apk"
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RokidMemo-apk
+          path: out/*.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Rokid Memo build ${{ github.run_number }}
+          body: |
+            휴대폰에 설치하는 APK입니다. (안경에는 따로 설치하지 않아요)
+            커밋: ${{ github.sha }}
+          files: out/*.apk
+          make_latest: true
