@@ -138,7 +138,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onSummaryToHud() {
-        val (day, json) = lastSummary ?: run { MemoHub.log("먼저 요약을 만들어 주세요"); return }
+        val saved = lastSummary
+            ?: db.getSummary(MemoryDb.today())?.let { it.day to it.json }
+            ?: db.getSummary(MemoryDb.daysAgo(1))?.let { it.day to it.json }
+        if (saved == null) {
+            MemoHub.log("저장된 요약이 없어요 — '오늘' 버튼으로 먼저 요약을 만들어 주세요")
+            glasses.show("📅 요약 없음", "앱에서 '오늘' 버튼으로 요약을 먼저 만들어 주세요", 8_000)
+            return
+        }
+        val (day, json) = saved
         val o = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
         val todos = o.optJSONArray("todos")
         val body = StringBuilder()
@@ -182,8 +190,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshStatus() = runOnUiThread {
         val g = when {
-            glasses.sessionRunning -> "HUD 표시 중" + if (glasses.battery >= 0) " (배터리 ${glasses.battery}%)" else ""
-            glasses.linkConnected -> "연결됨 (HUD 준비 중)"
+            glasses.sessionRunning && glasses.linkConnected -> "HUD 표시 중" + if (glasses.battery >= 0) " (배터리 ${glasses.battery}%)" else ""
+            glasses.linkConnected -> "연결됨" + if (glasses.battery >= 0) " (배터리 ${glasses.battery}%)" else ""
             else -> "연결 안 됨"
         }
         val rec = if (MemoHub.recording.value) "● 기록 중" else "꺼짐"
@@ -236,6 +244,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(modelBtn)
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         connectBtn = button("안경 연결") { onConnectClicked() }
+        root.addView(button("안경 표시 테스트") { glasses.test() })
         recordBtn = button("기록 시작") { onRecordClicked() }
         row.addView(connectBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(recordBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))

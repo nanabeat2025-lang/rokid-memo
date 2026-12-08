@@ -82,6 +82,7 @@ class GlassesBridge private constructor(private val ctx: Context) {
                 linkConnected = isConnected
                 log(if (isConnected) "안경 연결됨" else "안경 연결 끊김")
                 changed()
+                if (isConnected) main.postDelayed({ render() }, 500)
             }
             override fun onGlassBtConnected(isConnected: Boolean) {
                 log("안경 블루투스 ${if (isConnected) "연결" else "해제"}")
@@ -100,7 +101,9 @@ class GlassesBridge private constructor(private val ctx: Context) {
             l.configCXRSession(
                 CxrDefs.CXRSession(CxrDefs.CXRSessionType.CUSTOMVIEW),
                 object : ICXRSessionCbk {
-                    override fun onSessionAvailable(reason: CxrDefs.CXRSessionReason) = Unit
+                    override fun onSessionAvailable(reason: CxrDefs.CXRSessionReason) {
+                        log("HUD 세션 사용 가능 ($reason)")
+                    }
                     override fun onSessionStart(reason: CxrDefs.CXRSessionReason) {
                         sessionRunning = true
                         log("HUD 표시 준비 완료")
@@ -119,16 +122,16 @@ class GlassesBridge private constructor(private val ctx: Context) {
         if (!ok) { runCatching { l.disconnect() }; return }
 
         l.setCXRCustomViewCbk(object : ICustomViewCbk {
-            override fun onCustomViewOpened() = Unit
+            override fun onCustomViewOpened() { log("안경 화면 열림") }
             override fun onCustomViewUpdated() = Unit
-            override fun onCustomViewClosed() = Unit
+            override fun onCustomViewClosed() { log("안경 화면 닫힘") }
             override fun onCustomViewIconsSent() = Unit
             override fun onCustomViewError(code: Int, msg: String?) { log("HUD 오류 $code: $msg") }
         })
 
         link = l
         val sent = runCatching { l.connect(token) }.getOrElse { log("연결 오류: ${it.message}"); false }
-        if (!sent) log("연결 요청 실패 — Hi Rokid 로그인과 안경 연결을 확인하세요")
+        log(if (sent) "연결 요청 보냄 — 응답 대기" else "연결 요청 실패 — Hi Rokid 로그인과 안경 연결을 확인하세요")
     }
 
     fun disconnect() {
@@ -164,16 +167,32 @@ class GlassesBridge private constructor(private val ctx: Context) {
         render()
     }
 
+    /**
+     * 세션 시작 신호를 기다리지 않는다. 화면을 여는 것이 세션을 시작시키므로,
+     * 연결만 돼 있으면 일단 열고 갱신한다. 실패는 모두 로그로 남긴다.
+     */
     private fun render() {
-        val l = link ?: return
-        if (!sessionRunning) return
-        val open = runCatching { l.customViewIsOpen() }.getOrDefault(false)
-        if (!open) {
-            val ok = runCatching { l.customViewOpen(layoutJson()) }.getOrElse { log("HUD 열기 오류: ${it.message}"); false }
-            if (!ok) log("HUD 열기 실패")
+        val l = link
+        if (l == null) {
+            if (title.isNotEmpty()) log("안경이 연결돼 있지 않아 표시하지 못했어요 — '안경 연결'을 눌러 주세요")
             return
         }
-        runCatching { l.customViewUpdate(updateJson()) }.onFailure { log("HUD 갱신 오류: ${it.message}") }
+        val open = runCatching { l.customViewIsOpen() }.getOrDefault(false)
+        if (!open) {
+            val ok = runCatching { l.customViewOpen(layoutJson()) }
+                .getOrElse { log("HUD 열기 예외: ${it.message}"); false }
+            if (!ok) log("HUD 열기 실패 (연결=${linkConnected}, 세션=${sessionRunning})")
+            return // 레이아웃에 현재 내용이 들어 있으므로 따로 갱신하지 않는다
+        }
+        val ok = runCatching { l.customViewUpdate(updateJson()) }
+            .getOrElse { log("HUD 갱신 예외: ${it.message}"); false }
+        if (!ok) log("HUD 갱신 실패")
+    }
+
+    /** 진단용: 안경에 시험 문구를 띄운다. */
+    fun test() {
+        log("표시 테스트: 연결=${linkConnected}, 세션=${sessionRunning}, link=${link != null}")
+        show("✅ Rokid Memo", "이 글이 보이면 안경 표시가 정상이에요", 10_000)
     }
 
     private fun layoutJson(): String {

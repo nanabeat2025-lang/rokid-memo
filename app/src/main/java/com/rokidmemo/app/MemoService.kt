@@ -155,6 +155,7 @@ class MemoService : Service() {
         val m = wake?.find(text)
         when {
             m != null -> {
+                MemoHub.log("호출어 감지: $text")
                 val q = text.substring(m.range.last + 1).trim().trimStart(',', '.', '?', '!').trim()
                 if (q.length >= 2) ask(q)
                 else {
@@ -170,7 +171,9 @@ class MemoService : Service() {
     private fun wakeRegex(): Regex? {
         val w = brain.prefs.wakeWord.replace(" ", "")
         if (w.isEmpty()) return null
-        return Regex(w.map { Regex.escape(it.toString()) }.joinToString("\\s*"))
+        // 음성인식이 자주 헷갈리는 글자(메/매, 야/아)는 둘 다 받아준다
+        val alt = mapOf('메' to "[메매]", '매' to "[메매]", '야' to "[야아]", '아' to "[아야]")
+        return Regex(w.map { alt[it] ?: Regex.escape(it.toString()) }.joinToString("\\s*"))
     }
 
     private fun ask(q: String) {
@@ -178,6 +181,7 @@ class MemoService : Service() {
             glasses.show("🔎 $q", "기억을 찾는 중…", 0)
             MemoHub.log("질문: $q")
             val a = try { brain.answer(q) } catch (e: Exception) { "오류: ${e.message}" }
+            MemoHub.log("답: ${a.take(60)}")
             MemoHub.setAnswer("Q. $q\nA. $a")
             glasses.show("💬 답", a, 25_000)
         }
